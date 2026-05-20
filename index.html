@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1-3組 席替え</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        :root { --boy-bg: #e3f2fd; --boy-border: #2196f3; --girl-bg: #fce4ec; --girl-border: #f06292; }
+        body { font-family: sans-serif; background: #eceff1; margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        
+        /* マイクラ風通知 */
+        #mc-notification {
+            position: fixed; top: -100px; left: 50%; transform: translateX(-50%);
+            width: auto; min-width: 280px; background: #212121; color: #fff;
+            border: 4px solid #000; padding: 10px 20px;
+            display: flex; align-items: center; gap: 15px; z-index: 3000;
+            box-shadow: 0 4px 0 #000; transition: top 0.5s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+        }
+        #mc-notification.show { top: 10px; }
+        .mc-icon { width: 32px; height: 32px; background: #2ecc71; border: 2px solid #fff; }
+        .mc-title { color: #f1c40f; font-weight: bold; font-size: 0.8em; margin: 0; }
+        .mc-msg { margin: 0; font-weight: bold; font-size: 1.1em; }
+
+        /* セットアップカード */
+        .overlay { position: fixed; inset: 0; background: #eceff1; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .card { background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); width: 100%; max-width: 420px; text-align: center; overflow-y: auto; max-height: 95vh; }
+        .role-btn { width: 100%; padding: 20px; margin: 10px 0; font-size: 1.5em; border: none; border-radius: 15px; cursor: pointer; font-weight: bold; color: white; }
+        
+        input, select { padding: 12px; margin: 8px 0; width: 100%; border: 2px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 16px; }
+        
+        header { padding: 10px; background: white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); text-align: center; font-weight: bold; }
+        main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; background: #eceff1; }
+        .blackboard { background: #333; color: white; width: 180px; padding: 8px; border-radius: 4px; margin-bottom: 20px; text-align: center; }
+        .grid { display: grid; gap: 8px; width: 90vw; height: 65vh; max-width: 1100px; }
+        .seat { background: white; border: 2px solid #bdc3c7; border-radius: 8px; display: flex; align-items: center; justify-content: center; position: relative; font-weight: bold; font-size: 2.2vmin; cursor: pointer; }
+        
+        .badge { position: absolute; top: 2px; right: 2px; background: #e74c3c; color: white; font-size: 1.8vmin; width: 3.5vmin; height: 3.5vmin; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; z-index: 5; }
+        .boy { background: var(--boy-bg) !important; border-color: var(--boy-border) !important; color: #1565c0; }
+        .girl { background: var(--girl-bg) !important; border-color: var(--girl-border) !important; color: #c2185b; }
+        .mine { outline: 4px solid #f1c40f; z-index: 4; }
+        .void { background: #b0bec5 !important; border-style: dashed; }
+        .reserved { background: #f1f2f6; color: #bbb; border-style: dotted; }
+
+        /* QR拡大モーダル（改良：余白とサイズ） */
+        #qrModal { position: fixed; inset: 0; background: white; z-index: 1000; display: none; align-items: center; justify-content: center; flex-direction: column; }
+        #qrcode { padding: 20px; background: white; border: 2px solid #eee; }
+        #qrcode img { width: 80vw !important; height: 80vw !important; max-width: 500px !important; max-height: 500px !important; }
+
+        .controls { position: fixed; bottom: 20px; left: 20px; display: flex; gap: 10px; z-index: 50; }
+        .icon-btn { padding: 12px 20px; border-radius: 10px; border: none; cursor: pointer; font-weight: bold; color: white; box-shadow: 0 4px 0 rgba(0,0,0,0.2); }
+        .hidden { display: none !important; }
+
+        /* 名前リスト */
+        #nameListModal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 2000; display: none; align-items: center; justify-content: center; }
+        .name-list-card { background: white; width: 300px; padding: 20px; border-radius: 15px; text-align: center; }
+        
+        #reader { width: 100%; max-width: 350px; margin: 10px auto; display: none; background: #000; border-radius: 10px; overflow: hidden; }
+    </style>
+</head>
+<body>
+
+<div id="mc-notification">
+    <div class="mc-icon"></div>
+    <div class="mc-text"><p class="mc-title">1-3組 席替え</p><p class="mc-msg" id="mc-msg-text"></p></div>
+</div>
+
+<div id="roleView" class="overlay">
+    <div class="card">
+        <h2>1-3組 席替え</h2>
+        <button class="role-btn" style="background:#3498db" onclick="setupStudent()">生徒（参加する）</button>
+        <button class="role-btn" style="background:#27ae60" onclick="setupTeacher()">先生（部屋を作る）</button>
+    </div>
+</div>
+
+<div id="studentSetup" class="overlay hidden">
+    <div class="card">
+        <h3>情報を入力</h3>
+        <select id="nameSel">
+            <option value="">-- 名前を選択 --</option>
+            <option>東 美宙</option><option>伊藤 勇翔</option><option>岩月 杏奈</option><option>大沼 結希乃</option>
+            <option>大和 颯花</option><option>海津 充葉</option><option>垣野 晏司朗</option><option>河野 匠真</option>
+            <option>河野 莉子</option><option>児玉 璃恩</option><option>坂口 壮太</option><option>杉山 知穂</option>
+            <option>高橋 魁浬</option><option>竹上 来瞳</option><option>栃川 優梨</option><option>中村 咲彩</option>
+            <option>鍋本 美歩</option><option>古岡 大空</option><option>松原 彪牙</option><option>松村 紗良</option>
+            <option>三原 知佳</option><option>三輪 亮太</option><option>森 花那</option><option>森 晴彌</option>
+            <option>安井 新</option><option>安江 稀音</option><option>矢田 崚雅</option><option>山田 基貴</option>
+            <option>山本 葵</option><option>山本 いつ菜</option><option>横田 岳</option><option>劉 軒征</option>
+        </select>
+        <div style="margin:10px 0">
+            <input type="radio" name="gen" value="boy" id="b" checked><label for="b">男</label>
+            <input type="radio" name="gen" value="girl" id="g"><label for="g">女</label>
+        </div>
+        視力：<select id="eye"><option value="0">普通</option><option value="1">3列目希望</option><option value="2">2列目希望</option><option value="3">最前列希望</option></select>
+        <hr>
+        <div id="reader"></div>
+        <button id="scanBtn" onclick="scanQR()" style="background:#f39c12; color:white; width:100%; border:none; padding:10px; border-radius:8px;">📸 QRを読み取る</button>
+        <p style="font-size:12px; color:#666">または先生のIDを入力：</p>
+        <input type="text" id="tId" placeholder="IDを入力">
+        <button id="joinBtn" onclick="join()" style="background:#3498db; color:white; width:100%; border:none; padding:15px; border-radius:10px; font-weight:bold;">参加する</button>
+    </div>
+</div>
+
+<div id="teacherSetup" class="overlay hidden">
+    <div class="card">
+        <h3>レイアウト設定</h3>
+        横 <input type="number" id="cols" style="width:60px" value="6"> × 縦 <input type="number" id="rows" style="width:60px" value="7">
+        <div id="voidGrid" style="display:grid; gap:5px; margin:10px auto; width:100%"></div>
+        <button onclick="startHost()" style="background:#27ae60; color:white; width:100%; border:none; padding:15px; border-radius:10px; font-weight:bold;">このレイアウトで開始</button>
+    </div>
+</div>
+
+<header id="hTitle">1-3組 席替え</header>
+<main id="mainView" class="hidden">
+    <div id="captureArea">
+        <div class="blackboard">黒板（まえ）</div>
+        <div id="grid" class="grid"></div>
+    </div>
+</main>
+
+<div class="controls hidden" id="uiButtons">
+    <button id="showQrBtn" class="icon-btn" style="background:#3498db" onclick="toggleModal(true)">QRコード</button>
+    <button id="copyBtn" class="icon-btn" style="background:#9b59b6" onclick="copyLink()">URLをコピー</button>
+    <button id="alertBtn" class="icon-btn hidden" style="background:#e67e22" onclick="sendAlert()">被ってます！</button>
+    <button id="pubBtn" class="icon-btn hidden" style="background:#e67e22" onclick="publish()">結果を公開</button>
+    <button id="saveBtn" class="icon-btn hidden" style="background:#2ecc71" onclick="saveImg()">画像保存</button>
+</div>
+
+<!-- 改良版QRモーダル -->
+<div id="qrModal">
+    <div id="qrcode"></div>
+    <h2 id="teacherIdText" style="color:#333; margin:20px 0 10px;"></h2>
+    <p style="color:#666;">カメラで読み取ってください</p>
+    <button onclick="toggleModal(false)" style="margin-top:20px; padding:10px 30px; font-size:1.2em;">閉じる</button>
+</div>
+
+<!-- 重複リスト -->
+<div id="nameListModal" onclick="this.style.display='none'">
+    <div class="name-list-card" onclick="event.stopPropagation()">
+        <h4 id="targetSeatNo"></h4>
+        <div id="overlapNames"></div>
+        <button onclick="document.getElementById('nameListModal').style.display='none'" style="margin-top:15px">閉じる</button>
+    </div>
+</div>
+
+<script>
+    let peer = new Peer(), conns = [], conn = null, isHost = false, isPub = false, myName = "";
+    let gridCfg = {r:7, c:6}, voidS = [], seatD = {};
+
+    function setupStudent() { document.getElementById('roleView').classList.add('hidden'); document.getElementById('studentSetup').classList.remove('hidden'); }
+    function setupTeacher() { document.getElementById('roleView').classList.add('hidden'); document.getElementById('teacherSetup').classList.remove('hidden'); renderVoid(); }
+
+    function renderVoid() {
+        const r = document.getElementById('rows').value, c = document.getElementById('cols').value;
+        const v = document.getElementById('voidGrid'); v.style.gridTemplateColumns = `repeat(${c}, 1fr)`; v.innerHTML = '';
+        for(let i=0; i<r*c; i++){
+            const d = document.createElement('div'); d.style.height='30px'; d.style.border='1px solid #ccc';
+            if(voidS.includes(i)){ d.style.background='#333'; d.innerText='✕'; d.style.color='#fff'; d.style.textAlign='center'; }
+            d.onclick=()=>{ voidS.includes(i) ? voidS=voidS.filter(x=>x!==i) : voidS.push(i); renderVoid(); };
+            v.appendChild(d);
+        }
+    }
+
+    function startHost() {
+        isHost = true; gridCfg.r = parseInt(document.getElementById('rows').value); gridCfg.c = parseInt(document.getElementById('cols').value);
+        document.getElementById('teacherSetup').classList.add('hidden'); document.getElementById('mainView').classList.remove('hidden');
+        document.getElementById('uiButtons').classList.remove('hidden'); document.getElementById('pubBtn').classList.remove('hidden');
+        document.getElementById('alertBtn').classList.remove('hidden');
+        render(); generateQR(peer.id);
+        peer.on('connection', c => {
+            conns.push(c);
+            c.on('data', d => { 
+                if(d.type==='update'){ updateData(d.pId, d.u, d.s); bcast(); }
+                if(d.type==='notifyJoin'){ showMcNotify(d.name + " が参加しました！"); }
+            });
+            c.on('open', () => bcast());
+        });
+    }
+
+    function join() {
+        myName = document.getElementById('nameSel').value; if(!myName) return alert("名前を選んでください！");
+        const tid = document.getElementById('tId').value.trim(); if(!tid) return alert("IDを入力してください！");
+        conn = peer.connect(tid);
+        conn.on('open', () => {
+            conn.send({type: 'notifyJoin', name: myName});
+            document.getElementById('studentSetup').classList.add('hidden');
+            document.getElementById('mainView').classList.remove('hidden');
+            showMcNotify("参加しました！席を選んでね");
+        });
+        conn.on('data', d => { 
+            if(d.type==='sync'){ seatD=d.seatD; voidS=d.voidS; gridCfg=d.gridCfg; isPub=d.isPub; render(); }
+            if(d.type==='overlapAlert'){ showMcNotify("席が被っています！調整してください"); }
+        });
+        conn.on('error', () => alert("先生に接続できません。IDが正しいか確認してください。"));
+    }
+
+    function showMcNotify(text) {
+        const el = document.getElementById('mc-notification');
+        document.getElementById('mc-msg-text').innerText = text;
+        el.classList.add('show');
+        setTimeout(() => { el.classList.remove('show'); }, 4000);
+    }
+
+    function sendAlert() { if(isHost) conns.forEach(c => c.open && c.send({type: 'overlapAlert'})); }
+
+    function updateData(pId, u, s) {
+        for(let k in seatD) seatD[k] = seatD[k].filter(x => x.pId !== pId);
+        if(!seatD[s]) seatD[s] = []; u.pId = pId; seatD[s].push(u); render();
+    }
+
+    function bcast() { const m = {type:'sync', seatD, voidS, gridCfg, isPub}; conns.forEach(c => c.open && c.send(m)); }
+
+    function render() {
+        const g = document.getElementById('grid'); g.style.gridTemplateColumns = `repeat(${gridCfg.c}, 1fr)`; g.innerHTML = '';
+        if(isPub || isHost) document.getElementById('saveBtn').classList.remove('hidden');
+        for(let i=0; i<gridCfg.r*gridCfg.c; i++) {
+            const d = document.createElement('div'); d.className = 'seat';
+            if(voidS.includes(i)) d.classList.add('void');
+            else {
+                const u = seatD[i] || []; u.sort((a,b) => b.eye - a.eye);
+                if (isHost || isPub) {
+                    if (u.length > 0) {
+                        d.innerText = u[0].name; d.classList.add(u[0].gender);
+                        if (u.length > 1 && isHost) { 
+                            const b = document.createElement('div'); b.className = 'badge'; b.innerText = u.length; d.appendChild(b);
+                        }
+                    } else d.innerText = i + 1;
+                } else {
+                    const isM = u.some(x => x.pId === peer.id);
+                    if (isM) { d.innerText = u.find(x => x.pId === peer.id).name; d.classList.add(u.find(x => x.pId === peer.id).gender, 'mine'); }
+                    else if (u.length > 0) { d.innerText = "予約済"; d.classList.add('reserved'); }
+                    else d.innerText = i + 1;
+                }
+            }
+            d.onclick=()=>{
+                if(isHost) { showOverlapList(i); return; }
+                if(isPub || voidS.includes(i) || !myName) return;
+                const gen = document.querySelector('input[name="gen"]:checked').value;
+                updateData(peer.id, {name:myName, gender:gen, eye:parseInt(document.getElementById('eye').value)}, i);
+                if(conn) conn.send({type:'update', pId:peer.id, u:{name:myName, gender:gen, eye:parseInt(document.getElementById('eye').value)}, s:i});
+            };
+            g.appendChild(d);
+        }
+    }
+
+    function showOverlapList(idx) {
+        const u = seatD[idx] || []; if(u.length === 0) return;
+        document.getElementById('targetSeatNo').innerText = "席" + (idx+1) + "の希望者";
+        const l = document.getElementById('overlapNames'); l.innerHTML = "";
+        u.sort((a,b)=>b.eye-a.eye).forEach(x => {
+            const v = document.createElement('div'); v.className = 'name-item';
+            v.innerHTML = `<span>${x.name}</span> <span style="color:#e67e22">${x.eye > 0 ? '👁優先':''}</span>`;
+            l.appendChild(v);
+        });
+        document.getElementById('nameListModal').style.display = 'flex';
+    }
+
+    function generateQR(id) {
+        // パターンを単純にするため、余計なパラメータを減らす
+        const url = window.location.origin + window.location.pathname + "?hostId=" + id;
+        document.getElementById("qrcode").innerHTML = "";
+        document.getElementById("teacherIdText").innerText = "ID: " + id;
+        new QRCode(document.getElementById("qrcode"), { 
+            text: url, 
+            width: 512, 
+            height: 512,
+            correctLevel: QRCode.CorrectLevel.M // 模様を少し粗くして読み取りやすく
+        });
+    }
+
+    function toggleModal(s) { document.getElementById('qrModal').style.display = s ? 'flex' : 'none'; }
+    function publish() { if(!confirm("公開しますか？")) return; isPub=true; document.getElementById('pubBtn').classList.add('hidden'); bcast(); render(); }
+    function saveImg() { html2canvas(document.getElementById('captureArea')).then(c => { const l=document.createElement('a'); l.download='1-3席替え.png'; l.href=c.toDataURL(); l.click(); }); }
+    function copyLink() {
+        const url = window.location.origin + window.location.pathname + "?hostId=" + peer.id;
+        navigator.clipboard.writeText(url).then(() => alert("URLをコピーしました！LINEなどで送れます"));
+    }
+
+    function scanQR() {
+        const r=document.getElementById('reader'); r.style.display='block';
+        const s=new Html5Qrcode("reader");
+        s.start({facingMode:"environment"}, {fps:15, qrbox:250}, t=>{
+            try{ const u=new URL(t); document.getElementById('tId').value=u.searchParams.get("hostId")||t; }
+            catch{ document.getElementById('tId').value=t; }
+            s.stop(); r.style.display='none';
+            showMcNotify("読み取り成功！");
+        });
+    }
+
+    // URL自動入力
+    const urlParams = new URLSearchParams(window.location.search);
+    if(urlParams.get('hostId')) document.getElementById('tId').value = urlParams.get('hostId');
+</script>
+</body>
+</html>
